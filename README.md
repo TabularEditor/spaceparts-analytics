@@ -137,10 +137,12 @@ report to a Fabric workspace.
 
 - A workspace on a Fabric or Premium capacity, with the capacity's XMLA
   endpoint set to read-write.
-- The model published to that workspace once from Power BI Desktop, with its
-  data source credential set in the model's settings. A deploy from the
-  pipeline changes only the model's definition, so the model keeps that
-  credential and its data.
+- Your model in that workspace, with its data source credential set in the
+  model's settings by the account that owns the model there (the pipeline's
+  first deploy can create the model, and a person then takes it over in its
+  settings, sets the credential and refreshes the model once to load its
+  data). A deploy from the pipeline changes only the model's definition, so
+  the model keeps that credential and its data.
 - A service principal with a client secret, added to the workspace as
   Contributor, and allowed in the tenant setting "Service principals can call
   Fabric public APIs".
@@ -210,11 +212,13 @@ appears here when that part of the series publishes.
 
 ## Refreshing the model
 
-The model reads from a SQL database that is not part of this sample, and the
-download holds no data. Part 1 needs none: you save the file as a project, then
-commit the text files. If you refresh the model in Power BI Desktop, the
-refresh asks for database credentials that the sample does not publish, and the
-refresh fails. Nothing else in the project breaks.
+The model reads from the public SpaceParts database, and the download holds no
+data. Part 1 needs none: you save the file as a project, then commit the text
+files. To refresh the model, set its data source credential to the read-only
+login in "(Re)Introducing the SpaceParts dataset":
+https://tabulareditor.com/blog/reintroducing-the-spaceparts-dataset
+The SpaceParts dataset is free for personal, noncommercial use only; that
+article has the license terms.
 
 ## License
 
