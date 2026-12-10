@@ -125,11 +125,13 @@ appears here when that part of the series publishes.
 
 ## Refreshing the model
 
-The model reads from a SQL database that is not part of this sample, and the
-download holds no data. Part 1 needs none: you save the file as a project, then
-commit the text files. If you refresh the model in Power BI Desktop, the
-refresh asks for database credentials that the sample does not publish, and the
-refresh fails. Nothing else in the project breaks.
+The model reads from the public SpaceParts database, and the download holds no
+data. Part 1 needs none: you save the file as a project, then commit the text
+files. To refresh the model, set its data source credential to the read-only
+login in "(Re)Introducing the SpaceParts dataset":
+https://tabulareditor.com/blog/reintroducing-the-spaceparts-dataset
+The SpaceParts dataset is free for personal, noncommercial use only; that
+article has the license terms.
 
 ## License
 
