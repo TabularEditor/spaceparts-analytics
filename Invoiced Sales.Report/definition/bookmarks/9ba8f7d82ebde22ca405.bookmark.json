@@ -247,7 +247,7 @@
                           "Entity": "Invoiced Sales"
                         }
                       },
-                      "Property": "Units Sold"
+                      "Property": "# Units Sold"
                     }
                   }
                 ],
@@ -283,7 +283,7 @@
                       "Column": {
                         "Expression": {
                           "SourceRef": {
-                            "Entity": "ScatterChartXAxis"
+                            "Entity": "ScatterChartXMetricSelector"
                           }
                         },
                         "Property": "ScatterChartXAxis Fields"
@@ -299,7 +299,7 @@
                       "Column": {
                         "Expression": {
                           "SourceRef": {
-                            "Entity": "ScatterChartYAxis"
+                            "Entity": "ScatterChartYMetricSelector"
                           }
                         },
                         "Property": "ScatterChartYAxis"
@@ -435,7 +435,7 @@
                           "Column": {
                             "Expression": {
                               "SourceRef": {
-                                "Entity": "ScatterChartYAxis"
+                                "Entity": "ScatterChartYMetricSelector"
                               }
                             },
                             "Property": "ScatterChartYAxis Fields"
@@ -1058,7 +1058,7 @@
                           "Column": {
                             "Expression": {
                               "SourceRef": {
-                                "Entity": "ScatterChartXAxis"
+                                "Entity": "ScatterChartXMetricSelector"
                               }
                             },
                             "Property": "ScatterChartXAxis Fields"
