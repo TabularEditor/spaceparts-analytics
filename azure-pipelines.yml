@@ -43,9 +43,13 @@ stages:
             displayName: Validate report
 
   - stage: Deploy
+    displayName: Deploy to Dev
     dependsOn: Validate
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
     variables:
       - group: fabric-deploy
+      - name: TARGET_WORKSPACE
+        value: Order to Cash - Dev
     jobs:
       - job: Model
         displayName: Deploy model
@@ -62,12 +66,12 @@ stages:
           - script: te set . -p "Annotations[SourceCommit]=$(Build.SourceVersion)" --model "Invoiced Sales.SemanticModel" --save
             displayName: Record source commit
 
-          - script: te deploy --model "Invoiced Sales.SemanticModel" --target-server "Order to Cash" --target-database "Invoiced Sales" --auth env --execute --force --ci azure-devops
+          - script: te deploy --model "Invoiced Sales.SemanticModel" --target-server "$(TARGET_WORKSPACE)" --target-database "Invoiced Sales" --deploy-roles --deploy-partitions --skip-refresh-policy --auth env --execute --force --ci azure-devops
             displayName: Deploy model to workspace
             env:
               AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
 
-          - script: te refresh --type calculate -s "Order to Cash" -d "Invoiced Sales" --auth env --execute --force --no-progress
+          - script: te refresh --type calculate -s "$(TARGET_WORKSPACE)" -d "Invoiced Sales" --auth env --execute --force --no-progress
             displayName: Recalculate model
             env:
               AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
@@ -90,14 +94,158 @@ stages:
           - script: pbir add annotation "Invoiced Sales.Report" --name SourceCommit --value $(Build.SourceVersion)
             displayName: Record source commit in report
 
-          - script: pbir report rebind "Invoiced Sales.Report" "Order to Cash.Workspace/Invoiced Sales.SemanticModel"
+          - script: pbir report rebind "Invoiced Sales.Report" "$(TARGET_WORKSPACE).Workspace/Invoiced Sales.SemanticModel"
             displayName: Connect report to workspace model
             env:
               FAB_TENANT_ID: $(AZURE_TENANT_ID)
               FAB_SPN_CLIENT_ID: $(AZURE_CLIENT_ID)
               FAB_SPN_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
 
-          - script: pbir publish "Invoiced Sales.Report" "Order to Cash.Workspace/Invoiced Sales.Report" -f
+          - script: pbir publish "Invoiced Sales.Report" "$(TARGET_WORKSPACE).Workspace/Invoiced Sales.Report" -f
+            displayName: Publish report to workspace
+            env:
+              FAB_TENANT_ID: $(AZURE_TENANT_ID)
+              FAB_SPN_CLIENT_ID: $(AZURE_CLIENT_ID)
+              FAB_SPN_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+
+  - stage: DeployTest
+    displayName: Deploy to Test
+    dependsOn: Deploy
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    variables:
+      - group: fabric-deploy
+      - name: TARGET_WORKSPACE
+        value: Order to Cash - Test
+    jobs:
+      - deployment: Model
+        displayName: Deploy model
+        environment: Test
+        pool:
+          vmImage: ubuntu-24.04
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: none
+
+                - checkout: self
+
+                - script: |
+                    tar -xzf ./tools/te/te-*-linux-x64.tar.gz -C ./tools/te
+                    echo "##vso[task.prependpath]$(Build.SourcesDirectory)/tools/te"
+                  displayName: Set up Tabular Editor CLI
+
+                - script: te set . -p "Annotations[SourceCommit]=$(Build.SourceVersion)" --model "Invoiced Sales.SemanticModel" --save
+                  displayName: Record source commit
+
+                - script: te deploy --model "Invoiced Sales.SemanticModel" --target-server "$(TARGET_WORKSPACE)" --target-database "Invoiced Sales" --deploy-roles --deploy-partitions --skip-refresh-policy --auth env --execute --force --ci azure-devops
+                  displayName: Deploy model to workspace
+                  env:
+                    AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+
+                - script: te refresh --type calculate -s "$(TARGET_WORKSPACE)" -d "Invoiced Sales" --auth env --execute --force --no-progress
+                  displayName: Recalculate model
+                  env:
+                    AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+
+      - job: Report
+        displayName: Deploy report
+        dependsOn: Model
+        pool:
+          vmImage: windows-2025
+        steps:
+          - checkout: self
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "3.12"
+
+          - script: pip install pbir-cli==0.9.32
+            displayName: Set up pbir-cli
+
+          - script: pbir add annotation "Invoiced Sales.Report" --name SourceCommit --value $(Build.SourceVersion)
+            displayName: Record source commit in report
+
+          - script: pbir report rebind "Invoiced Sales.Report" "$(TARGET_WORKSPACE).Workspace/Invoiced Sales.SemanticModel"
+            displayName: Connect report to workspace model
+            env:
+              FAB_TENANT_ID: $(AZURE_TENANT_ID)
+              FAB_SPN_CLIENT_ID: $(AZURE_CLIENT_ID)
+              FAB_SPN_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+
+          - script: pbir publish "Invoiced Sales.Report" "$(TARGET_WORKSPACE).Workspace/Invoiced Sales.Report" -f
+            displayName: Publish report to workspace
+            env:
+              FAB_TENANT_ID: $(AZURE_TENANT_ID)
+              FAB_SPN_CLIENT_ID: $(AZURE_CLIENT_ID)
+              FAB_SPN_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+
+  - stage: DeployProd
+    displayName: Deploy to Prod
+    dependsOn: DeployTest
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    variables:
+      - group: fabric-deploy-prod
+      - name: TARGET_WORKSPACE
+        value: Order to Cash
+    jobs:
+      - deployment: Model
+        displayName: Deploy model
+        environment: Prod
+        pool:
+          vmImage: ubuntu-24.04
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: none
+
+                - checkout: self
+
+                - script: |
+                    tar -xzf ./tools/te/te-*-linux-x64.tar.gz -C ./tools/te
+                    echo "##vso[task.prependpath]$(Build.SourcesDirectory)/tools/te"
+                  displayName: Set up Tabular Editor CLI
+
+                - script: te set . -p "Annotations[SourceCommit]=$(Build.SourceVersion)" --model "Invoiced Sales.SemanticModel" --save
+                  displayName: Record source commit
+
+                - script: te deploy --model "Invoiced Sales.SemanticModel" --target-server "$(TARGET_WORKSPACE)" --target-database "Invoiced Sales" --deploy-roles --deploy-partitions --skip-refresh-policy --auth env --execute --force --ci azure-devops
+                  displayName: Deploy model to workspace
+                  env:
+                    AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+
+                - script: te refresh --type calculate -s "$(TARGET_WORKSPACE)" -d "Invoiced Sales" --auth env --execute --force --no-progress
+                  displayName: Recalculate model
+                  env:
+                    AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+
+      - job: Report
+        displayName: Deploy report
+        dependsOn: Model
+        pool:
+          vmImage: windows-2025
+        steps:
+          - checkout: self
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "3.12"
+
+          - script: pip install pbir-cli==0.9.32
+            displayName: Set up pbir-cli
+
+          - script: pbir add annotation "Invoiced Sales.Report" --name SourceCommit --value $(Build.SourceVersion)
+            displayName: Record source commit in report
+
+          - script: pbir report rebind "Invoiced Sales.Report" "$(TARGET_WORKSPACE).Workspace/Invoiced Sales.SemanticModel"
+            displayName: Connect report to workspace model
+            env:
+              FAB_TENANT_ID: $(AZURE_TENANT_ID)
+              FAB_SPN_CLIENT_ID: $(AZURE_CLIENT_ID)
+              FAB_SPN_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+
+          - script: pbir publish "Invoiced Sales.Report" "$(TARGET_WORKSPACE).Workspace/Invoiced Sales.Report" -f
             displayName: Publish report to workspace
             env:
               FAB_TENANT_ID: $(AZURE_TENANT_ID)

@@ -204,11 +204,74 @@ cd live
 pbir annotations list "Invoiced Sales.Report"
 ```
 
+## Part 4
+
+Read the article, "Branching and environments: deploy it right (part 4)":
+https://tabulareditor.com/blog/branching-and-environments-for-bi-teams
+
+Part 4 has the `part4` branch of this repository. The branch holds the same
+model and report as `part3`, plus the pipeline that part 4 builds: the checks
+from part 2 on every pull request and every push to `main`, then a deploy to
+Dev, Test and Prod for pushes to `main` only, with an approval before Prod.
+
+| Item | What it holds |
+| --- | --- |
+| `azure-pipelines.yml` | the pipeline for Azure DevOps, with the stages `Deploy` (Dev), `DeployTest` and `DeployProd` |
+| `.github/workflows/invoiced-sales.yml` | the same pipeline for GitHub Actions, with a model job and a report job per environment |
+| `tools/te` | the folder for the TE CLI Linux archive, which you add yourself |
+
+### What you need
+
+- Three workspaces on a Fabric or Premium capacity, with the capacity's XMLA
+  endpoint set to read-write. The pipeline files name them
+  `Order to Cash - Dev`, `Order to Cash - Test` and `Order to Cash` (Prod).
+- Your model in each workspace, with its data source credential set by the
+  account that owns the model there, as in part 3.
+- Two service principals, each with a client secret: one added as Contributor
+  to Dev and Test, and one added as Contributor to Prod only.
+
+### Start your own copy
+
+Run the same commands as in part 2, with `part4` in place of `part2`. Set up
+the environments and the credentials below before you push, because a push to
+`main` starts the pipeline.
+
+Then add the TE CLI Linux archive to `tools/te`, as in part 2, and replace the
+workspace names in both pipeline files with yours. Each name is the value of
+`TARGET_WORKSPACE`.
+
+### Set up Azure DevOps
+
+1. Under Pipelines, then Library, create two variable groups, each with
+   `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`:
+   `fabric-deploy` for the Dev and Test service principal, and
+   `fabric-deploy-prod` for the Prod service principal. Mark
+   `AZURE_CLIENT_SECRET` as secret in both.
+2. On `fabric-deploy-prod`, add a Branch control check that allows only
+   `refs/heads/main`.
+3. Under Pipelines, then Environments, create `Test` and `Prod`. On `Prod`, add
+   an Approvals check and an Exclusive lock.
+4. Add the branch policies on `main` that the article lists.
+
+### Set up GitHub
+
+1. Add the three values of the Dev and Test service principal as repository
+   secrets.
+2. Under Settings, then Environments, create `Test`, `Prod` and `Prod-report`.
+   Add the three values of the Prod service principal to both `Prod` and
+   `Prod-report`, under the same names, and allow only `main` on both.
+3. On `Prod`, add the required reviewers. Create `Prod` before the first push:
+   GitHub creates a missing environment without protection rules, and the
+   deploy to Prod then runs without an approval.
+4. Add the ruleset on `main` that the article lists.
+
+GitHub offers required reviewers in public repositories on every plan, and in
+private repositories with GitHub Enterprise.
+
 ## Later parts
 
-Parts 3 to 5 each start from their own branch in this repository, so
-you can start at any part without doing the parts before it. Each branch
-appears here when that part of the series publishes.
+Part 5 gets its own branch in this repository when that part of the series
+publishes.
 
 ## Refreshing the model
 

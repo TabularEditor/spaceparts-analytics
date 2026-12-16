@@ -3,6 +3,8 @@ name: Invoiced Sales CI/CD
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
 
 jobs:
   model:
@@ -40,9 +42,15 @@ jobs:
         run: pbir validate "Invoiced Sales.Report" --fields --strict
 
   deploy-model:
-    name: Deploy model
+    name: Deploy model to Dev
     needs: [model, report]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    env:
+      TARGET_WORKSPACE: Order to Cash - Dev
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v5
 
@@ -55,23 +63,21 @@ jobs:
         run: te set . -p "Annotations[SourceCommit]=$GITHUB_SHA" --model "Invoiced Sales.SemanticModel" --save
 
       - name: Deploy model to workspace
-        run: te deploy --model "Invoiced Sales.SemanticModel" --target-server "Order to Cash" --target-database "Invoiced Sales" --auth env --execute --force --ci github
-        env:
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: te deploy --model "Invoiced Sales.SemanticModel" --target-server "${{ env.TARGET_WORKSPACE }}" --target-database "Invoiced Sales" --deploy-roles --deploy-partitions --skip-refresh-policy --auth env --execute --force --ci github
 
       - name: Recalculate model
-        run: te refresh --type calculate -s "Order to Cash" -d "Invoiced Sales" --auth env --execute --force --no-progress
-        env:
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: te refresh --type calculate -s "${{ env.TARGET_WORKSPACE }}" -d "Invoiced Sales" --auth env --execute --force --no-progress
 
   deploy-report:
-    name: Deploy report
+    name: Deploy report to Dev
     needs: deploy-model
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-2025
+    env:
+      TARGET_WORKSPACE: Order to Cash - Dev
+      FAB_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      FAB_SPN_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      FAB_SPN_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v5
 
@@ -86,15 +92,125 @@ jobs:
         run: pbir add annotation "Invoiced Sales.Report" --name SourceCommit --value $env:GITHUB_SHA
 
       - name: Connect report to workspace model
-        run: pbir report rebind "Invoiced Sales.Report" "Order to Cash.Workspace/Invoiced Sales.SemanticModel"
-        env:
-          FAB_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          FAB_SPN_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          FAB_SPN_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: pbir report rebind "Invoiced Sales.Report" "${{ env.TARGET_WORKSPACE }}.Workspace/Invoiced Sales.SemanticModel"
 
       - name: Publish report to workspace
-        run: pbir publish "Invoiced Sales.Report" "Order to Cash.Workspace/Invoiced Sales.Report" -f
-        env:
-          FAB_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          FAB_SPN_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          FAB_SPN_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: pbir publish "Invoiced Sales.Report" "${{ env.TARGET_WORKSPACE }}.Workspace/Invoiced Sales.Report" -f
+
+  deploy-test-model:
+    name: Deploy model to Test
+    needs: deploy-report
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: Test
+    env:
+      TARGET_WORKSPACE: Order to Cash - Test
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Tabular Editor CLI
+        run: |
+          tar -xzf ./tools/te/te-*-linux-x64.tar.gz -C ./tools/te
+          echo "$GITHUB_WORKSPACE/tools/te" >> "$GITHUB_PATH"
+
+      - name: Record source commit
+        run: te set . -p "Annotations[SourceCommit]=$GITHUB_SHA" --model "Invoiced Sales.SemanticModel" --save
+
+      - name: Deploy model to workspace
+        run: te deploy --model "Invoiced Sales.SemanticModel" --target-server "${{ env.TARGET_WORKSPACE }}" --target-database "Invoiced Sales" --deploy-roles --deploy-partitions --skip-refresh-policy --auth env --execute --force --ci github
+
+      - name: Recalculate model
+        run: te refresh --type calculate -s "${{ env.TARGET_WORKSPACE }}" -d "Invoiced Sales" --auth env --execute --force --no-progress
+
+  deploy-test-report:
+    name: Deploy report to Test
+    needs: deploy-test-model
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    env:
+      TARGET_WORKSPACE: Order to Cash - Test
+      FAB_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      FAB_SPN_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      FAB_SPN_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up pbir-cli
+        run: pip install pbir-cli==0.9.32
+
+      - name: Record source commit in report
+        run: pbir add annotation "Invoiced Sales.Report" --name SourceCommit --value $env:GITHUB_SHA
+
+      - name: Connect report to workspace model
+        run: pbir report rebind "Invoiced Sales.Report" "${{ env.TARGET_WORKSPACE }}.Workspace/Invoiced Sales.SemanticModel"
+
+      - name: Publish report to workspace
+        run: pbir publish "Invoiced Sales.Report" "${{ env.TARGET_WORKSPACE }}.Workspace/Invoiced Sales.Report" -f
+
+  deploy-prod-model:
+    name: Deploy model to Prod
+    needs: deploy-test-report
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: Prod
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    env:
+      TARGET_WORKSPACE: Order to Cash
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Tabular Editor CLI
+        run: |
+          tar -xzf ./tools/te/te-*-linux-x64.tar.gz -C ./tools/te
+          echo "$GITHUB_WORKSPACE/tools/te" >> "$GITHUB_PATH"
+
+      - name: Record source commit
+        run: te set . -p "Annotations[SourceCommit]=$GITHUB_SHA" --model "Invoiced Sales.SemanticModel" --save
+
+      - name: Deploy model to workspace
+        run: te deploy --model "Invoiced Sales.SemanticModel" --target-server "${{ env.TARGET_WORKSPACE }}" --target-database "Invoiced Sales" --deploy-roles --deploy-partitions --skip-refresh-policy --auth env --execute --force --ci github
+
+      - name: Recalculate model
+        run: te refresh --type calculate -s "${{ env.TARGET_WORKSPACE }}" -d "Invoiced Sales" --auth env --execute --force --no-progress
+
+  deploy-prod-report:
+    name: Deploy report to Prod
+    needs: deploy-prod-model
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    environment: Prod-report
+    env:
+      TARGET_WORKSPACE: Order to Cash
+      FAB_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      FAB_SPN_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      FAB_SPN_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up pbir-cli
+        run: pip install pbir-cli==0.9.32
+
+      - name: Record source commit in report
+        run: pbir add annotation "Invoiced Sales.Report" --name SourceCommit --value $env:GITHUB_SHA
+
+      - name: Connect report to workspace model
+        run: pbir report rebind "Invoiced Sales.Report" "${{ env.TARGET_WORKSPACE }}.Workspace/Invoiced Sales.SemanticModel"
+
+      - name: Publish report to workspace
+        run: pbir publish "Invoiced Sales.Report" "${{ env.TARGET_WORKSPACE }}.Workspace/Invoiced Sales.Report" -f
